@@ -1088,7 +1088,7 @@ namespace UIScaler
 		if (gConfig.logEnabled)
 		{
 			gLogFile = fopen(gLogPath, "w");
-			Log("SporeUIScaler v30 (Mid-UI SetRT Redirect Fix) initialized. GameType=%s, ModAPI=%d.%d.%d",
+			Log("SporeUIScaler v32 (Sporepedia + Low-Scale Safe Fix) initialized. GameType=%s, ModAPI=%d.%d.%d",
 				ModAPI::GetGameType() == ModAPI::GameType::March2017 ? "March2017" : "Disk",
 				ModAPI::GetMajorVersion(),
 				ModAPI::GetMinorVersion(),
@@ -1284,7 +1284,7 @@ namespace UIScaler
 
 		// Recomputes target area from original unscaled area (never drifts / never compounds!)
 		// Preserves current Y position/height for scrolling canvases and scrollbars so scrolling is never interrupted.
-		bool ComputeScaledPanelRect(const Math::Rectangle& orig, const Math::Rectangle& cur, float realW, float realH, float vW, float vH, Math::Rectangle& outRect)
+		bool ComputeScaledPanelRect(const Math::Rectangle& orig, const Math::Rectangle& cur, bool tracked, float realW, float realH, float vW, float vH, Math::Rectangle& outRect)
 		{
 			const float ow = orig.x2 - orig.x1;
 			const float oh = orig.y2 - orig.y1;
@@ -1294,18 +1294,30 @@ namespace UIScaler
 			bool isFullscreen = std::fabs(orig.x1) <= 2.0f && std::fabs(orig.y1) <= 2.0f &&
 				std::fabs(ow - realW) <= 6.0f && std::fabs(oh - realH) <= 6.0f;
 
-			if (isFullscreen)
+			// Also recognize containers already sized to the virtual screen (e.g. newly opened
+			// screens/HUDs at 1.1x-1.66x where vH >= realH * 0.60 or vW >= realW * 0.70!).
+			// Without this, isFullHeight/isWidePanel subtracted dy/dx a SECOND time (e.g. 675 - 405 = 270!).
+			bool isAlreadyVirtual = std::fabs(orig.x1) <= 2.0f && std::fabs(orig.y1) <= 2.0f &&
+				std::fabs(ow - vW) <= 6.0f && std::fabs(oh - vH) <= 6.0f;
+
+			if (isFullscreen || isAlreadyVirtual)
 			{
 				outRect = Math::Rectangle(0.0f, 0.0f, vW, vH);
 				return true;
 			}
 
+			// Never shrink an UNTRACKED panel whose right/bottom edge already fits inside the virtual screen!
+			// This keeps Sporepedia panels (e.g. 2377x1468 on 2560x1600 -> 1707x1067) shrinking properly
+			// while completely preventing double-shrink on newly opened vW x vH containers at 1.1x-1.66x.
+			bool overflowsW = (tracked || orig.x2 > vW + 8.0f);
+			bool overflowsH = (tracked || orig.y2 > vH + 8.0f);
+
 			bool isScrollCanvas = (oh > realH + 100.0f);
-			bool isRightBar = (ow > 0.0f && ow <= 64.0f && oh >= realH * 0.50f &&
+			bool isRightBar = (overflowsW && ow > 0.0f && ow <= 64.0f && oh >= realH * 0.50f &&
 				orig.x1 > realW * 0.75f && orig.x2 <= realW + 64.0f);
-			bool isWidePanel = (!isRightBar && orig.x1 >= -16.0f && orig.x1 < realW * 0.35f &&
+			bool isWidePanel = (overflowsW && !isRightBar && orig.x1 >= -16.0f && orig.x1 < realW * 0.35f &&
 				ow >= realW * 0.70f && ow <= realW + 64.0f);
-			bool isFullHeight = (!isScrollCanvas && !isRightBar && orig.y1 >= -16.0f && orig.y1 < realH * 0.35f &&
+			bool isFullHeight = (overflowsH && !isScrollCanvas && !isRightBar && orig.y1 >= -16.0f && orig.y1 < realH * 0.35f &&
 				oh >= realH * 0.60f && oh <= realH + 64.0f);
 
 			if (!isRightBar && !isWidePanel && !isFullHeight)
@@ -1377,11 +1389,17 @@ namespace UIScaler
 					Math::Rectangle orig = tracked ? it->second : cur;
 
 					Math::Rectangle target;
-					if (ComputeScaledPanelRect(orig, cur, realW, realH, vW, vH, target))
+					if (ComputeScaledPanelRect(orig, cur, tracked, realW, realH, vW, vH, target))
 					{
 						if (!tracked)
 						{
-							gOrigAreas.emplace(key, orig);
+							// If a newly discovered window already matches the virtual screen size,
+							// record its unscaled orig as full realW x realH so future scale changes resize it cleanly.
+							float ow = orig.x2 - orig.x1;
+							float oh = orig.y2 - orig.y1;
+							bool alreadyVirt = std::fabs(orig.x1) <= 2.0f && std::fabs(orig.y1) <= 2.0f &&
+								std::fabs(ow - vW) <= 6.0f && std::fabs(oh - vH) <= 6.0f;
+							gOrigAreas.emplace(key, alreadyVirt ? Math::Rectangle(0.0f, 0.0f, realW, realH) : orig);
 						}
 
 						if (!RectNearlyEqual(cur, target))
