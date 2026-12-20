@@ -1,0 +1,3 @@
+<mod displayName="SporeUIScaler" unique="SporeUIScaler" description="Scales the Spore UI cleanly for high-resolution displays (1440p, 1800p, 4K) via a virtual UI RenderTarget with accurate 1:1 mouse hitboxes. Hotkeys: Ctrl+Shift+= / - / 0." installerSystemVersion="1.0.1.0" hasCustomInstaller="false" dllsBuild="2.5.588">
+    <prerequisite>SporeUIScaler.dll?SporeUIScaler.ini</prerequisite>
+</mod>
